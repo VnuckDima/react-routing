@@ -23,3 +23,8 @@
   outline-offset: 1px;
   border-color: #5b8c3e;
 }
+
+/* Native clear (×) inside type="search": show a pointer on hover. */
+.character-search input[type="search"]::-webkit-search-cancel-button {
+  cursor: pointer;
+}

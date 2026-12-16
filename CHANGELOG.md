@@ -486,3 +486,46 @@ now their own modules under `entities/character/api`, with
 two `fetchX` entry points. Verified locally: 47 unit tests
 (coverage 97.95/93.71/97.87/97.95), 8 Playwright E2E tests,
 lint/format/build clean; largest remaining source file is 73 lines.
+
+## 2026-12-16 — Debounce hooks, deferred search, apply-arrow in the search field (local, not pushed)
+
+Shared debounce hooks landed in `src/shared/model`: `useDebouncedValue`
+(latest value after a quiet delay) and `useDebouncedCallback`
+(collapses bursts to the latest args, with `flush`/`cancel`, pending
+call dropped on unmount, latest callback invoked). `useCatalogParams`
+now builds its search setter on `useDebouncedCallback` (300 ms, same
+behaviour as the hand-rolled timer it replaced — including the
+pending-call cleanup the old unmount effect did) and exposes
+`flushSearch` plus `deferredSearch` (`useDeferredValue` over the URL
+search). `CatalogPage` fetches with the deferred search, so typing
+and the URL update immediately while the previous result set stays
+responsive on screen; detail links still use the immediate query
+string. `CharacterSearch` keeps immediate local input state synced
+from the URL via the render-phase adjustment pattern (typing ahead
+of the debounce can no longer be snapped back by a background
+re-render), and gained an arrow button inside the field
+(`cursor: pointer`, the only CSS change — additive rules in
+`CharacterSearch.css`): clicking it (or pressing Enter) flushes the
+pending debounced search instead of waiting out the 300 ms.
+Verified locally: 58 unit tests (coverage 98.42/94.79/98.07/98.42;
+new suites for both hooks, 7 tests, and `CharacterSearch`, 4 tests),
+8 Playwright E2E tests, lint/format/build clean. Note: one full-suite
+run flaked once on the pre-existing idle-reveal timing test under
+parallel load; isolated and rerun suites are green.
+
+## 2026-12-16 — Correction: pointer on the native clear ×, no arrow button (local, not pushed)
+
+The previous entry added an arrow button inside the search field;
+that was the wrong reading of the request. The requirement is only
+that hovering the native clear "×" inside the `type="search"` input
+shows a pointer cursor. The arrow button, its field wrapper and the
+`onSubmit`/`flushSearch` wiring are removed again (the shared
+`useDebouncedCallback.flush` stays in the hook itself); the only CSS
+change is now one additive rule —
+`.character-search input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }`
+— so the browser's own clear button shows `pointer` on hover, with
+its native look and behaviour untouched. The local immediate input
+state and the `useDeferredValue` wiring from the previous entry are
+kept. Verified locally: updated `CharacterSearch` tests (no button
+rendered; clearing the field still reports `""`), lint/format/build
+clean.

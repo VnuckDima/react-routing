@@ -10,12 +10,14 @@ import { CatalogStatus } from "./CatalogStatus";
 import "./CatalogPage.css";
 
 export function CatalogPage() {
-  const { page, search, setPage, setSearch, queryString } = useCatalogParams();
+  const { page, search, deferredSearch, setPage, setSearch, queryString } = useCatalogParams();
   const location = useLocation();
   const [reloadCount, setReloadCount] = useState(0);
+  // Fetching follows the deferred search: the input and URL update
+  // right away, the result set catches up without blocking typing.
   const { characters, totalPages, hasData, isLoading, hasError } = useCharactersList(
     page,
-    search,
+    deferredSearch,
     reloadCount,
   );
 
