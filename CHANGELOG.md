@@ -529,3 +529,28 @@ state and the `useDeferredValue` wiring from the previous entry are
 kept. Verified locally: updated `CharacterSearch` tests (no button
 rendered; clearing the field still reports `""`), lint/format/build
 clean.
+
+## 2026-12-16 — Search suggestions dropdown by character name (local, not pushed)
+
+Typing in the search field now offers what the API has for that
+character name: after the usual 300 ms debounce (`useDebouncedValue`),
+`useCharacterSuggestions` asks the entity list endpoint for `name=`
+matches, deduplicates them by name and caps the list at six; late
+responses are ignored via a cancellation flag, and a name with no
+matches settles to the API layer's empty list. `SearchSuggestions`
+renders the matches under the input (`role="listbox"/"option"`, the
+typed substring highlighted in a `<mark>`, previous results kept on
+screen while the next query refetches) or a "No matches" note; the
+input wires ArrowUp/ArrowDown, Enter-to-apply, Escape/blur-to-close
+and `aria-activedescendant`. Selecting a suggestion fills the input
+with the full character name and runs it through the existing
+debounced URL search, resetting the page to 1 as usual. Queries
+shorter than two characters never fetch or open the dropdown. The
+native clear-× pointer cursor is unchanged. Verified locally: 63
+unit tests (coverage 97.97/94.84/94.91/97.97; `CharacterSearch`
+suite now covers API-backed options, click, keyboard, Escape,
+no-matches and the short-query gate), 9 Playwright E2E tests
+including a type → click-suggestion → filtered-by-full-name flow,
+lint/format/build clean. (Full-suite flakes seen during the session
+traced to a stale Vite dev server from earlier burning CPU;
+stopped, suites green.)

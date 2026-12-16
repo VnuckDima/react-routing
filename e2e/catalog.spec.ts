@@ -45,6 +45,18 @@ test("searching filters the list, lands in the URL, and resets the page to 1", a
   await expect(page.getByRole("searchbox", { name: "Search characters" })).toHaveValue("rick");
 });
 
+test("search suggestions offer matching character names from the API", async ({ page }) => {
+  await page.goto("/characters?page=1");
+
+  await page.getByRole("searchbox", { name: "Search characters" }).fill("rick");
+
+  await expect(page.getByRole("option", { name: "Rick Sanchez" })).toBeVisible();
+  await page.getByRole("option", { name: "Rick Sanchez" }).click();
+
+  await expect(page).toHaveURL(/\/characters\?page=1&search=Rick\+Sanchez$/);
+  await expect(page.getByRole("link", { name: /Rick Sanchez/ })).toBeVisible();
+});
+
 test("clearing the search removes the param and restores the full list", async ({ page }) => {
   await page.goto("/characters?page=1&search=smith");
   await expect(page.getByRole("link", { name: /Morty Smith/ })).toBeVisible();

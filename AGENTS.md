@@ -41,13 +41,14 @@ src/
     character-detail/         detail pane: loading / error / facts + Close button
     pagination/               Previous/Next controls driven by the URL page
   features/
-    search-characters/        search input (controlled, value comes from the URL)
+    search-characters/        search input + name-suggestion dropdown (model/useCharacterSuggestions; ui/SearchSuggestions)
   entities/
     character/
       model/types.ts          Character, CharactersResponse
       api/charactersApi.ts    fetchCharacters / fetchCharacterById (AbortSignal-aware)
       ui/CharacterCard.tsx    a <Link> to the detail route, query string preserved
   shared/
+    model/                  useDebouncedValue / useDebouncedCallback hooks
     ui/Spinner.tsx            loading indicator (role="status")
   test/
     mockApi.ts                deterministic fake of the Rick & Morty API for tests
