@@ -31,6 +31,9 @@ export async function fetchCharacters(
   if (response.status === 404) {
     return emptyCharactersResponse;
   }
+  if (response.status === 429) {
+    throw new Error("The API is rate-limiting requests — wait a moment and retry");
+  }
   if (!response.ok) {
     throw new Error(`Request failed with status ${response.status}`);
   }
@@ -46,6 +49,9 @@ export async function fetchCharacterById(
     signal,
   });
 
+  if (response.status === 429) {
+    throw new Error("The API is rate-limiting requests — wait a moment and retry");
+  }
   if (!response.ok) {
     throw new Error(`Request failed with status ${response.status}`);
   }

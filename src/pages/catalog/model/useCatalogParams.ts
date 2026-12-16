@@ -1,5 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
+
+const SEARCH_DEBOUNCE_MS = 300;
 
 function parsePage(value: string | null): number {
   const page = Number(value);
@@ -23,6 +25,16 @@ export function useCatalogParams(): CatalogParams {
   const [searchParams, setSearchParams] = useSearchParams();
   const page = parsePage(searchParams.get("page"));
   const search = searchParams.get("search") ?? "";
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+      }
+    },
+    [],
+  );
 
   // Normalise the URL so it always reflects the page being shown:
   // a missing or invalid `page` param is replaced with the parsed one.
@@ -48,17 +60,24 @@ export function useCatalogParams(): CatalogParams {
   };
 
   const setSearch = (nextSearch: string) => {
-    setSearchParams((previous) => {
-      const next = new URLSearchParams(previous);
-      // A new filter means a new result set — always start from page 1.
-      next.set("page", "1");
-      if (nextSearch) {
-        next.set("search", nextSearch);
-      } else {
-        next.delete("search");
-      }
-      return next;
-    });
+    // Debounce: typing fires one request per keystroke otherwise, and the
+    // public API rate-limits (429) long before a search string is finished.
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+    }
+    searchTimerRef.current = setTimeout(() => {
+      setSearchParams((previous) => {
+        const next = new URLSearchParams(previous);
+        // A new filter means a new result set — always start from page 1.
+        next.set("page", "1");
+        if (nextSearch) {
+          next.set("search", nextSearch);
+        } else {
+          next.delete("search");
+        }
+        return next;
+      });
+    }, SEARCH_DEBOUNCE_MS);
   };
 
   return {

@@ -57,6 +57,13 @@ describe("fetchCharacters", () => {
       "Request failed with status 500",
     );
   });
+
+  it("calls out rate limiting explicitly when the API answers 429", async () => {
+    stubFetch(new Response("slow down", { status: 429 }));
+
+    await expect(fetchCharacters({ page: 1, search: "" })).rejects.toThrow("rate-limiting");
+    await expect(fetchCharacterById("1")).rejects.toThrow("rate-limiting");
+  });
 });
 
 describe("fetchCharacterById", () => {

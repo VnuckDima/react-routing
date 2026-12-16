@@ -121,3 +121,16 @@ for module scripts. Added `netlify.toml`: build with `pnpm build`, publish
 `dist`, `VITE_BASE_PATH=/` (the `/react-routing/` base is only for GitHub
 Pages), and an SPA redirect of unknown paths to `index.html`. Kept local
 until explicitly pushed, per instruction.
+
+## 2026-12-16 — Search debounce against API rate limiting (local, not pushed)
+
+On the deployed build the public API answered 429 while typing a search:
+every keystroke fired a request (`mo`, `mog`, …), and the 429 response
+carries no CORS headers, so the browser reported it as a CORS failure.
+`useCatalogParams.setSearch` now debounces URL updates by 300 ms (clearing
+the pending timer on each keystroke and on unmount), so one finished search
+string costs one request. The API layer also recognises 429 explicitly
+instead of a generic failure. Verified locally: 36 unit tests and 8
+Playwright E2E tests pass. Decided: debounce at the URL-hook level rather
+than inside the search input, so the input stays a plain controlled
+component and the URL remains the single source of truth.
