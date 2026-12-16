@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -51,34 +51,42 @@ export function useCatalogParams(): CatalogParams {
     }
   }, [page, searchParams, setSearchParams]);
 
-  const setPage = (nextPage: number) => {
-    setSearchParams((previous) => {
-      const next = new URLSearchParams(previous);
-      next.set("page", String(nextPage));
-      return next;
-    });
-  };
-
-  const setSearch = (nextSearch: string) => {
-    // Debounce: typing fires one request per keystroke otherwise, and the
-    // public API rate-limits (429) long before a search string is finished.
-    if (searchTimerRef.current) {
-      clearTimeout(searchTimerRef.current);
-    }
-    searchTimerRef.current = setTimeout(() => {
+  // Stable setters keep memoised children (search, pagination) from
+  // re-rendering on every catalog render.
+  const setPage = useCallback(
+    (nextPage: number) => {
       setSearchParams((previous) => {
         const next = new URLSearchParams(previous);
-        // A new filter means a new result set — always start from page 1.
-        next.set("page", "1");
-        if (nextSearch) {
-          next.set("search", nextSearch);
-        } else {
-          next.delete("search");
-        }
+        next.set("page", String(nextPage));
         return next;
       });
-    }, SEARCH_DEBOUNCE_MS);
-  };
+    },
+    [setSearchParams],
+  );
+
+  const setSearch = useCallback(
+    (nextSearch: string) => {
+      // Debounce: typing fires one request per keystroke otherwise, and the
+      // public API rate-limits (429) long before a search string is finished.
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+      }
+      searchTimerRef.current = setTimeout(() => {
+        setSearchParams((previous) => {
+          const next = new URLSearchParams(previous);
+          // A new filter means a new result set — always start from page 1.
+          next.set("page", "1");
+          if (nextSearch) {
+            next.set("search", nextSearch);
+          } else {
+            next.delete("search");
+          }
+          return next;
+        });
+      }, SEARCH_DEBOUNCE_MS);
+    },
+    [setSearchParams],
+  );
 
   return {
     page,

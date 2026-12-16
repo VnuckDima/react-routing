@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { fetchCharacters, type CharactersResponse } from "@/entities/character";
 import { CharacterSearch } from "@/features/search-characters";
@@ -51,10 +51,13 @@ export function CatalogPage() {
 
   // /characters/:characterId — the id of the character open in the Outlet.
   const selectedCharacterId = location.pathname.split("/")[2] ?? null;
-  const getDetailPath = (characterId: number) =>
-    queryString
-      ? `/characters/${characterId}?${queryString}`
-      : `/characters/${characterId}?page=${page}`;
+  const getDetailPath = useCallback(
+    (characterId: number) =>
+      queryString
+        ? `/characters/${characterId}?${queryString}`
+        : `/characters/${characterId}?page=${page}`,
+    [page, queryString],
+  );
 
   const characters = state.data?.results ?? [];
   const totalPages = state.data?.info.pages ?? 0;

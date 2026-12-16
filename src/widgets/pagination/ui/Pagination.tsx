@@ -1,3 +1,4 @@
+import { memo } from "react";
 import "./Pagination.css";
 
 interface PaginationProps {
@@ -6,7 +7,11 @@ interface PaginationProps {
   onPageChange: (page: number) => void;
 }
 
-export function Pagination({ page, totalPages, onPageChange }: PaginationProps) {
+export const Pagination = memo(function Pagination({
+  page,
+  totalPages,
+  onPageChange,
+}: PaginationProps) {
   return (
     <nav className="pagination" aria-label="Catalog pages">
       <button
@@ -30,4 +35,4 @@ export function Pagination({ page, totalPages, onPageChange }: PaginationProps) 
       </button>
     </nav>
   );
-}
+});

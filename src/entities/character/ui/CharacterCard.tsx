@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Link } from "react-router-dom";
 import type { Character } from "../model/types";
 import "./CharacterCard.css";
@@ -8,7 +9,11 @@ interface CharacterCardProps {
   isSelected: boolean;
 }
 
-export function CharacterCard({ character, detailPath, isSelected }: CharacterCardProps) {
+export const CharacterCard = memo(function CharacterCard({
+  character,
+  detailPath,
+  isSelected,
+}: CharacterCardProps) {
   return (
     <li>
       <Link
@@ -22,6 +27,8 @@ export function CharacterCard({ character, detailPath, isSelected }: CharacterCa
           alt=""
           width={72}
           height={72}
+          loading="lazy"
+          decoding="async"
         />
         <span className="character-card__body">
           <span className="character-card__name">{character.name}</span>
@@ -32,4 +39,4 @@ export function CharacterCard({ character, detailPath, isSelected }: CharacterCa
       </Link>
     </li>
   );
-}
+});

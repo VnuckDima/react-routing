@@ -149,3 +149,18 @@ so neither the visitor's rate limit nor CORS apply. Verified: a
 `VITE_API_URL=/api` build inlines `/api` into the bundle; 36 unit tests and
 8 Playwright E2E tests pass (the E2E stub pattern now matches
 `**/api/character/**`, covering both direct and proxied URLs).
+
+## 2026-12-16 — Avatar URLs through the proxy, memoisation pass (local, not pushed)
+
+Avatar images kept failing on the deployed build with 429: payloads contain
+absolute `rickandmortyapi.com` image URLs, which bypassed the `/api` proxy
+that JSON requests use. The API layer now rewrites image URLs onto the
+configured API base (`withApiImageUrl` in `charactersApi.ts`, identity when
+the base is the direct API), and the duplicated status handling of both
+fetch functions collapsed into one `readJson` helper. Optimisation pass:
+card thumbnails load lazily (`loading="lazy"`, `decoding="async"`), and
+`CharacterCard` / `CharacterList` / `Pagination` are memoised with stable
+callbacks (`useCallback` for the catalog setters and `getDetailPath`), so
+opening a detail or changing only the page no longer re-renders the whole
+list. Verified locally: 37 unit tests (coverage 99.39/98.05/100/99.39),
+8 Playwright E2E tests, lint/format/build clean.

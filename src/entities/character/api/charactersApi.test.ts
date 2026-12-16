@@ -79,4 +79,22 @@ describe("fetchCharacterById", () => {
 
     await expect(fetchCharacterById("9999")).rejects.toThrow("Request failed with status 404");
   });
+
+  it("rewrites avatar URLs through the configured API base", async () => {
+    vi.stubEnv("VITE_API_URL", "/api");
+    vi.resetModules();
+    const api = await import("./charactersApi");
+
+    const character = {
+      ...makeCharacter(818),
+      image: "https://rickandmortyapi.com/api/character/avatar/818.jpeg",
+    };
+    stubFetch(new Response(JSON.stringify(character), { status: 200 }));
+
+    await expect(api.fetchCharacterById("818")).resolves.toMatchObject({
+      image: "/api/character/avatar/818.jpeg",
+    });
+
+    vi.unstubAllEnvs();
+  });
 });

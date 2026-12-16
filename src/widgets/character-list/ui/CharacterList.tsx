@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { CharacterCard, type Character } from "@/entities/character";
 import "./CharacterList.css";
 
@@ -7,7 +8,7 @@ interface CharacterListProps {
   selectedCharacterId: string | null;
 }
 
-export function CharacterList({
+export const CharacterList = memo(function CharacterList({
   characters,
   getDetailPath,
   selectedCharacterId,
@@ -24,4 +25,4 @@ export function CharacterList({
       ))}
     </ul>
   );
-}
+});

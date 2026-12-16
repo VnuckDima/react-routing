@@ -1,10 +1,12 @@
 import type { Character, CharactersResponse } from "../model/types";
 
+const DEFAULT_API_BASE_URL = "https://rickandmortyapi.com/api";
+
 // Direct API by default. On Netlify VITE_API_URL=/api and netlify.toml
 // proxies /api/* to the real API, so requests leave from Netlify's
 // egress IPs (same-origin: no CORS, and the visitor's own IP rate
 // limit on the public API no longer applies).
-const API_BASE_URL = import.meta.env.VITE_API_URL ?? "https://rickandmortyapi.com/api";
+const API_BASE_URL = import.meta.env.VITE_API_URL ?? DEFAULT_API_BASE_URL;
 
 interface FetchCharactersParams {
   page: number;
@@ -15,6 +17,28 @@ const emptyCharactersResponse: CharactersResponse = {
   info: { count: 0, pages: 0, next: null, prev: null },
   results: [],
 };
+
+/**
+ * Avatar URLs inside API payloads point at the public API host, so route
+ * them through the same base as the API calls — otherwise images still
+ * load (and get rate-limited) from the visitor's IP directly.
+ */
+function withApiImageUrl(character: Character): Character {
+  return {
+    ...character,
+    image: character.image.replace(DEFAULT_API_BASE_URL, API_BASE_URL),
+  };
+}
+
+async function readJson<T>(response: Response): Promise<T> {
+  if (response.status === 429) {
+    throw new Error("The API is rate-limiting requests — wait a moment and retry");
+  }
+  if (!response.ok) {
+    throw new Error(`Request failed with status ${response.status}`);
+  }
+  return (await response.json()) as T;
+}
 
 export async function fetchCharacters(
   { page, search }: FetchCharactersParams,
@@ -35,14 +59,9 @@ export async function fetchCharacters(
   if (response.status === 404) {
     return emptyCharactersResponse;
   }
-  if (response.status === 429) {
-    throw new Error("The API is rate-limiting requests — wait a moment and retry");
-  }
-  if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
-  }
 
-  return (await response.json()) as CharactersResponse;
+  const body = await readJson<CharactersResponse>(response);
+  return { ...body, results: body.results.map(withApiImageUrl) };
 }
 
 export async function fetchCharacterById(
@@ -53,12 +72,5 @@ export async function fetchCharacterById(
     signal,
   });
 
-  if (response.status === 429) {
-    throw new Error("The API is rate-limiting requests — wait a moment and retry");
-  }
-  if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
-  }
-
-  return (await response.json()) as Character;
+  return withApiImageUrl(await readJson<Character>(response));
 }

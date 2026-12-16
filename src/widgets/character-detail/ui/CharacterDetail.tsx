@@ -69,6 +69,7 @@ export function CharacterDetail({ characterId, onClose }: CharacterDetailProps) 
             alt={character.name}
             width={320}
             height={320}
+            decoding="async"
           />
           <dl className="character-detail__facts">
             <div>
