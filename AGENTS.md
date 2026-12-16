@@ -90,5 +90,5 @@ src/
   are enforced in `vitest.config.ts` — keep them green.
 - Append a dated entry to `CHANGELOG.md` for every session: what was done,
   which decision was taken and why. Never rewrite history in the changelog.
-- Work on branch `routing_VnukDima`; the PR targets the `routing` branch,
+- Work on branch `routing-VnukDima`; the PR targets the `routing` branch,
   never `main`.

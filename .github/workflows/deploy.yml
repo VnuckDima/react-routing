@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [routing_VnukDima]
+    branches: [routing-VnukDima]
   workflow_dispatch:
 
 permissions:
