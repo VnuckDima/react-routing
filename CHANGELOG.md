@@ -111,3 +111,13 @@ Steps done:
   named with a hyphen in this repo; the PR target is `routing`, never `main`).
 
 Live deploy: https://vnuckdima.github.io/react-routing/
+
+## 2026-12-16 — Netlify deploy fix (prepared locally, not pushed yet)
+
+The Netlify deployment served the repository root instead of `dist/`, so the
+browser loaded the source `index.html` pointing at `/src/main.tsx`, which
+Netlify serves as `application/octet-stream` — hence the strict MIME error
+for module scripts. Added `netlify.toml`: build with `pnpm build`, publish
+`dist`, `VITE_BASE_PATH=/` (the `/react-routing/` base is only for GitHub
+Pages), and an SPA redirect of unknown paths to `index.html`. Kept local
+until explicitly pushed, per instruction.
