@@ -443,3 +443,22 @@ them. Verified locally against the handler with a stubbed upstream:
 upstream call, upstream 404 passes through immediately with
 `no-store`, network failures exhaust into a 502 within budget;
 8 Playwright E2E tests, lint/format/build clean.
+
+## 2026-12-16 — Search misses no longer surface as network 404s
+
+Searching for a string with no matches (e.g. `name=агг`) logged a
+red `404 (Not Found)` in the browser console on the Netlify site:
+the API answers such searches with 404 `{"error":"There is nothing
+here"}`, and both proxies forwarded it as-is. The UI already treats
+that payload as an empty list, so the failed-request noise was pure
+cosmetic harm — but it reads as a bug. Decision: translate it at the
+proxy layer, in both the Netlify function and the Vite dev proxy —
+a 404 carrying the "nothing here" payload on the list endpoint
+(`/character` or `/character/`) becomes a 200 empty list
+(`count 0 / pages 0 / results []`); detail 404s for unknown ids and
+any other 404 still pass through untouched, and the client's own
+404-as-empty handling stays for direct-API builds (GitHub Pages).
+Verified locally: handler stub test (search-miss 404 → 200 empty in
+one upstream call, detail 404 unchanged), live dev-proxy curls
+(search-miss 200 with the empty-list body, detail-miss 404, normal
+list 200); 8 Playwright E2E tests, lint/format/build clean.

@@ -32,7 +32,9 @@ const badGatewayResponse: UpstreamResponse = {
 // images wait ~10 s behind JSON pacing): requests run in parallel and
 // a 429 is absorbed by short per-request retries server-side instead
 // of being forwarded to the browser. Concurrent identical requests
-// still share one upstream fetch (single-flight).
+// still share one upstream fetch (single-flight), and a search with
+// no matches (upstream 404 "There is nothing here") is translated
+// into a 200 empty list so it never shows as a failed request.
 const inFlightRequests = new Map<string, Promise<UpstreamResponse>>();
 const imageCache = new Map<string, UpstreamResponse>();
 let cachedImageBytes = 0;
@@ -43,6 +45,35 @@ function sleep(ms: number): Promise<void> {
 
 function isImageResponse(result: UpstreamResponse): boolean {
   return result.status === 200 && result.contentType.startsWith("image/");
+}
+
+const EMPTY_LIST_BODY = Buffer.from(
+  JSON.stringify({ info: { count: 0, pages: 0, next: null, prev: null }, results: [] }),
+);
+
+/**
+ * A list search with no matches answers 404 "There is nothing here"
+ * upstream; to the browser that is a failed request in the network
+ * log even though the UI shows an empty list for it. Translate that
+ * one payload on the list endpoint into a 200 empty list. Detail
+ * 404s (unknown id) and any other 404 pass through untouched.
+ */
+function asEmptyListIfSearchMiss(result: UpstreamResponse, cacheKey: string): UpstreamResponse {
+  if (result.status !== 404) {
+    return result;
+  }
+  const pathname = cacheKey.split("?")[0];
+  if (pathname !== "/api/character" && pathname !== "/api/character/") {
+    return result;
+  }
+  if (!result.body.toString("utf8").includes("There is nothing here")) {
+    return result;
+  }
+  return {
+    status: 200,
+    contentType: "application/json; charset=utf-8",
+    body: EMPTY_LIST_BODY,
+  };
 }
 
 function getCachedImage(key: string): UpstreamResponse | undefined {
@@ -124,8 +155,9 @@ async function fetchUpstream(url: string, cacheKey: string): Promise<UpstreamRes
         body: Buffer.from(await response.arrayBuffer()),
       };
       if (response.ok || response.status !== 429) {
-        storeInImageCache(cacheKey, result);
-        return result;
+        const finalResult = asEmptyListIfSearchMiss(result, cacheKey);
+        storeInImageCache(cacheKey, finalResult);
+        return finalResult;
       }
       if (attempt === UPSTREAM_RETRY_DELAYS_MS.length) {
         return result;
@@ -159,7 +191,7 @@ function sendResponse(response: ServerResponse, result: UpstreamResponse) {
 // browser (no CORS-blocked 429s in the console), parallel in the
 // normal case, and 429s are ridden out server-side instead of
 // surfacing in the browser. Production builds never run these hooks —
-// Netlify keeps its edge proxy and GitHub Pages keeps calling the
+// Netlify keeps its function proxy and GitHub Pages keeps calling the
 // API directly.
 function handleApiRequest(request: IncomingMessage, response: ServerResponse, next: () => void) {
   const url = request.url ?? "";

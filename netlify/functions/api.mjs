@@ -15,7 +15,12 @@
 // in-memory LRU for repeat hits on warm instances. The ?retry=
 // marker CharacterImage adds after a failed load is stripped before
 // lookup so client retries reuse the same entry instead of
-// multiplying cache keys.
+// multiplying cache keys. A search with no matches is also translated
+// here: the upstream answers it with 404 {"error":"There is nothing
+// here"}, which the browser network log would show as a failed
+// request even though the UI treats it as an empty list — the
+// function turns list-endpoint misses into a 200 empty list instead
+// (a detail 404 for an unknown id still passes through as 404).
 
 const UPSTREAM_API_BASE_URL = "https://rickandmortyapi.com/api";
 const RETRY_DELAYS_MS = [400, 1000, 2500, 5000];
@@ -49,6 +54,33 @@ function parseRetryAfterMs(headerValue) {
 
 function isCacheableImage(result) {
   return result.status === 200 && result.contentType.startsWith("image/");
+}
+
+const EMPTY_LIST_BODY = Buffer.from(
+  JSON.stringify({ info: { count: 0, pages: 0, next: null, prev: null }, results: [] }),
+);
+
+// A list search with no matches answers 404 "There is nothing here"
+// upstream; to the browser that is a failed request in the network
+// log even though the UI shows an empty list for it. Translate that
+// one payload on the list endpoint into a 200 empty list. Detail
+// 404s (unknown id) and any other 404 pass through untouched.
+function asEmptyListIfSearchMiss(result, cacheKey) {
+  if (result.status !== 404) {
+    return result;
+  }
+  const pathname = cacheKey.split("?")[0];
+  if (pathname !== "/character" && pathname !== "/character/") {
+    return result;
+  }
+  if (!result.body.toString("utf8").includes("There is nothing here")) {
+    return result;
+  }
+  return {
+    status: 200,
+    contentType: "application/json; charset=utf-8",
+    body: EMPTY_LIST_BODY,
+  };
 }
 
 function getCachedImage(key) {
@@ -100,8 +132,9 @@ async function fetchUpstream(url, cacheKey) {
         body: Buffer.from(await response.arrayBuffer()),
       };
       if (response.ok || response.status !== 429) {
-        storeInImageCache(cacheKey, lastResult);
-        return lastResult;
+        const finalResult = asEmptyListIfSearchMiss(lastResult, cacheKey);
+        storeInImageCache(cacheKey, finalResult);
+        return finalResult;
       }
       if (attempt === RETRY_DELAYS_MS.length) {
         return lastResult;
