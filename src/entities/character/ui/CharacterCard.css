@@ -1,0 +1,55 @@
+.character-card {
+  /* Skip layout/paint (and image work) for off-screen cards; 98px is
+     padding + the 72px image, `auto` then remembers the real height. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 98px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  background: #fff;
+  border: 1px solid #ddd9cc;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.character-card:hover {
+  border-color: #5b8c3e;
+  box-shadow: 0 2px 8px rgb(31 41 55 / 8%);
+}
+
+.character-card.is-selected {
+  border-color: #3d6b28;
+  box-shadow: inset 3px 0 0 #5b8c3e;
+}
+
+.character-card__image {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #eee9da;
+}
+
+.character-card__body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.character-card__name {
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.character-card__meta {
+  color: #6b7280;
+  font-size: 0.875rem;
+}
