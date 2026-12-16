@@ -417,3 +417,29 @@ parallel burst answered twenty 200s in ~765 ms, a repeat avatar came
 from the image cache in ~4 ms (also with `?retry=1`), and a JSON
 request that met the limiter was ridden out by server retries and
 still answered 200 with `no-store`.
+
+## 2026-12-16 — Netlify /api goes through a function with 429 absorption
+
+On the deployed Netlify site every cold request answered 429
+(`GET /api/character/71` and avatar bursts alike): the Vite dev
+proxy does not exist in production, and `netlify.toml` was a plain
+redirect proxy forwarding upstream responses — including limiter
+429s — straight to the browser. Single warmed-up requests answered
+200 from Netlify's edge cache, which masked the problem until a
+burst of cache misses. Decision: replace the redirect proxy with a
+Netlify Function (`netlify/functions/api.mjs`, `/api/*` rewritten to
+`/.netlify/functions/api/:splat`) mirroring the dev proxy's policy
+for the serverless runtime — parallel requests, single-flight for
+concurrent identical URLs, per-request retries
+(400/1000/2500/5000 ms, `max(backoff, Retry-After)` capped at 10 s)
+bounded by an 8.5 s budget so a window is ridden out inside the
+function timeout instead of surfacing as a browser 429, bounded
+in-memory LRU image cache (600 entries / 32 MB, `?retry=` stripped
+before lookup), and success responses carrying the upstream
+immutable `Cache-Control` so Netlify's edge cache keeps serving
+them. Verified locally against the handler with a stubbed upstream:
+429→200 retry succeeds, image served from cache afterwards
+(including with `?retry=1`), concurrent duplicates share one
+upstream call, upstream 404 passes through immediately with
+`no-store`, network failures exhaust into a 502 within budget;
+8 Playwright E2E tests, lint/format/build clean.
