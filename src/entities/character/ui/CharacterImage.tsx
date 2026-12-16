@@ -67,6 +67,7 @@ export function CharacterImage({
       width={width}
       height={height}
       loading={eager ? undefined : "lazy"}
+      fetchPriority={eager ? "high" : "low"}
       decoding="async"
       onError={handleError}
     />

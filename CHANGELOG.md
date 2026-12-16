@@ -272,3 +272,148 @@ clean; live through a fresh dev server — 20 parallel avatar requests
 all 200 in ~700 ms, the 129 avatar then served from the server cache in
 ~1 ms, and a genuine upstream 404 (page 44) still passed through
 immediately without retries.
+
+## 2026-12-16 — Leaner memory and image loading (local, not pushed)
+
+Optimisation pass over memory and load time. The dev proxy's session
+cache now has hard caps — 500 entries / 32 MB, evicting least recently
+used (hits refresh recency) — so a long session that browses most of
+the catalog can no longer grow the Vite server's memory without limit
+(avatars alone would reach ~25 MB for all 826 characters). A stress
+check (520 parallel cold avatars) also exposed a retry flaw: the
+upstream sends a tiny `Retry-After`, which short-circuited the backoff
+and exhausted a request's retries in ~3 s while the limiter window ran
+much longer. Retry delay is now `max(backoff, Retry-After)`, and avatar
+requests get an extended budget (up to ~56 s of backoff behind the
+global cooldown) so the browser waits instead of logging a 429 for a
+failed `<img>`. Client side: `CharacterImage` now sends
+`fetchPriority="high"` for the eager detail image and `"low"` for card
+thumbnails, cards use `content-visibility: auto` (with a 98px intrinsic
+size) to skip off-screen layout/paint work, and `index.html`
+preconnects to the API origin. Checked and deliberately skipped:
+forwarding `Accept: image/webp` upstream (the API serves the same JPEG
+either way) and stripping unused JSON fields in the proxy (list pages
+are ~10 KB; not worth coupling the generic proxy to the payload shape).
+Verified locally: 45 unit tests (coverage 98.26/93.95/96.87/98.26),
+8 Playwright E2E tests, lint/format/build clean; live eviction check
+with a temporary 10-entry cap — the evicted avatar refetched upstream
+(35 ms) while a cached one answered in 1 ms — and a normal 20-avatar
+parallel burst fully served from cache/upstream in well under a second.
+
+## 2026-12-16 — Cache removed: thin fast pass-through proxy (local, not pushed)
+
+Per request, all caching and throttling came out of the dev proxy:
+the session cache (and its caps/eviction), the immutable
+`Cache-Control` header, the 2-request concurrency cap, the global
+cooldown, `Retry-After` handling and the extended avatar retry budget
+are gone. What remains is a thin same-origin pass-through: every
+request goes straight upstream in parallel, responses carry
+`Cache-Control: no-store`, 429/network failures get three short
+retries (400/1000/2000 ms), and concurrent identical requests still
+share one upstream fetch while in flight. The plugin was renamed
+`apiCacheProxyPlugin` → `apiProxyPlugin` to match. Trade-off accepted
+deliberately: cold bursts may again surface an occasional 429 (the
+client-side fetch/image retries still absorb most of them), in
+exchange for zero proxy memory and no artificial queueing/cooldown
+latency — images now load at whatever speed the API itself answers.
+Verified locally: 45 unit tests (coverage 98.26/93.95/96.87/98.26),
+8 Playwright E2E tests, lint/format/build clean; live through a fresh
+dev server — 20 parallel avatar requests all 200 in ~477 ms, a repeat
+request took a real upstream ~58 ms (nothing cached), and responses
+carry `Cache-Control: no-store`.
+
+## 2026-12-16 — Cache-free but paced proxy (local, not pushed)
+
+Removing every limiter instantly reproduced the 429 storm: a normal
+page load (list JSON + card avatars + detail JSON + detail avatar)
+fired in parallel trips the API's burst limiter, and with only short
+retries the proxy forwarded 429s for avatars and the detail request
+alike. Decision: keep the cache removal (`no-store`, zero retained
+memory, nothing served from between-request storage) but restore
+_pacing_ — it is not caching, it only spreads requests in time. At
+most 4 upstream requests run at once, any 429 or network error starts
+a global cooldown (`max(backoff, Retry-After)`, capped at 15 s) that
+pauses new upstream requests, and retries run
+500/1500/3000/6000/10000 ms behind that gate. In the normal case
+nothing waits at all; only an actually rate-limited window is ridden
+out server-side, so the browser sees a slow load instead of a broken
+image and a 429 in the console. Verified locally: 45 unit tests
+(coverage 98.26/93.95/96.87/98.26), 8 Playwright E2E tests,
+lint/format/build clean; live page-load simulations through a fresh
+dev server (list + 3 avatars + detail + its avatar in parallel, three
+sequential loads) all answered 200 in 81-317 ms, and a 20-avatar
+parallel burst taken while the limiter was active still completed
+with twenty 200s (in ~10.6 s of queueing/cooldowns) and zero 429s
+forwarded.
+
+## 2026-12-16 — Progressive list reveal via idle yields (local, not pushed)
+
+Switching pages felt slow because the whole 20-card page mounted (and
+requested its images) in one synchronous burst. `CharacterList` now
+reveals progressively: on mount — and again whenever the characters
+array changes (pagination click, new search) — it first renders only
+an estimated first screen (viewport rows/columns from the ~110px card
+pitch and >=250px tracks, capped at 12), then yields to the browser
+via `requestIdleCallback` (50 ms timeout, `setTimeout` fallback) to
+mount the next 6 cards, until all are shown. Pagination clicks
+therefore paint the new first screen immediately and the remaining
+cards — with their image requests — trickle in on idle frames instead
+of one 20-image burst. The reset uses the render-phase state-adjust
+pattern keyed on the characters array identity. Verified locally:
+47 unit tests (coverage 97.73/93.16/97.05/97.73), including a new
+`CharacterList` suite asserting 12 cards first, all 20 after the idle
+chunks, and a restart of the reveal on list change; 8 Playwright E2E
+tests; lint/format/build clean; live in Chromium against the dev
+server the card count sequence on load was 0 → 12 → 18 → 20 with no
+page errors.
+
+## 2026-12-16 — Avatars straight from the API; bundled-image attempt reverted (local, not pushed)
+
+A bundled-avatars experiment (download all 826 images into
+`public/avatars/` and serve them locally) was started and then
+reverted at the user's request before any code landed: the partial
+download (480 files) was deleted wholesale and nothing from it remains
+in the tree. The actual 10-second image loads had a different cause:
+every avatar was routed through the dev proxy, so images queued
+behind its concurrency cap and sat out full 429 cooldowns (up to
+15 s) that JSON pacing needs but images do not. Decision: avatar URLs
+from API payloads are now used exactly as-is — images load directly
+from `rickandmortyapi.com` in parallel, bypassing the proxy entirely,
+while JSON keeps the paced same-origin proxy. `withApiImageUrl` and
+its rewrite test are gone (the test now asserts the URL is kept
+direct). Trade-off: cold direct bursts can still meet the limiter,
+absorbed by the existing `CharacterImage` retries; in return the
+normal case is a plain parallel CDN fetch with no queueing. Verified
+locally: 47 unit tests (coverage 97.7/93.03/96.96/97.7),
+8 Playwright E2E tests, lint/format/build clean; direct avatar loads
+measured at ~150 ms each with 20 parallel requests all answering 200.
+
+## 2026-12-16 — Avatars back through the proxy, bounded image-only cache (local, not pushed)
+
+Direct-from-API avatars immediately reproduced the original complaint:
+cold parallel bursts from the visitor's IP answered `429 Too Many
+Requests` for every image (`avatar/39.jpeg?retry=1` and friends).
+Decision: reverse the direct-avatar change and route avatar URLs
+through the configured API base again (`withApiImageUrl` restored,
+together with its rewrite test), but fix the proxy properly this
+time. The dev/preview proxy in `vite.config.ts` now caches only
+images: successful (200) `image/*` responses go into a bounded
+in-memory LRU (600 entries / 32 MB, hits refresh recency) and are
+served with `Cache-Control: public, max-age=7776000, immutable`;
+JSON is never cached (`no-store`, every list/detail call goes
+upstream fresh). The global concurrency queue and cooldown are gone —
+they were what made images sit ~10 s behind JSON pacing — requests
+run in parallel, single-flight still deduplicates concurrent
+identical URLs, and 429/network failures are absorbed by short
+per-request server-side retries (400/1000/2500/5000 ms,
+`max(backoff, Retry-After)` capped at 10 s) instead of reaching the
+browser. `CharacterImage`'s `?retry=N` marker is stripped by the
+proxy before cache/upstream lookup, so client retries reuse the
+same cache entry instead of multiplying entries. Netlify/edge and
+GitHub Pages behaviour are unchanged. Verified locally: 47 unit
+tests (coverage 97.73/93.16/97.05/97.73), 8 Playwright E2E tests,
+lint/format/build clean; live through a fresh dev server a 20-avatar
+parallel burst answered twenty 200s in ~765 ms, a repeat avatar came
+from the image cache in ~4 ms (also with `?retry=1`), and a JSON
+request that met the limiter was ridden out by server retries and
+still answered 200 with `no-store`.

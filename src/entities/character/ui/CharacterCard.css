@@ -1,4 +1,8 @@
 .character-card {
+  /* Skip layout/paint (and image work) for off-screen cards; 98px is
+     padding + the 72px image, `auto` then remembers the real height. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 98px;
   display: flex;
   align-items: center;
   gap: 14px;

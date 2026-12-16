@@ -7,7 +7,7 @@ const DEFAULT_API_BASE_URL = "https://rickandmortyapi.com/api";
 // API, so requests leave from Netlify's egress IPs (same-origin: no
 // CORS, and the visitor's own IP rate limit no longer applies). Local
 // dev without an explicit VITE_API_URL also uses /api, served by the
-// caching proxy in vite.config.ts — localhost gets the same treatment.
+// pass-through proxy in vite.config.ts — localhost gets the same treatment.
 const API_BASE_URL =
   import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? "/api" : DEFAULT_API_BASE_URL);
 
@@ -23,8 +23,10 @@ const emptyCharactersResponse: CharactersResponse = {
 
 /**
  * Avatar URLs inside API payloads point at the public API host, so route
- * them through the same base as the API calls — otherwise images still
- * load (and get rate-limited) from the visitor's IP directly.
+ * them through the same base as the API calls: in dev and on Netlify the
+ * images then go through the /api proxy (parallel, with server-side
+ * retries absorbing limiter bursts) instead of hitting the API host
+ * directly from every visitor.
  */
 function withApiImageUrl(character: Character): Character {
   return {

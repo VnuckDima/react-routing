@@ -5,70 +5,80 @@ import { defineConfig, type Plugin } from "vite";
 
 const API_PREFIX = "/api/";
 const UPSTREAM_API_BASE_URL = "https://rickandmortyapi.com/api";
-const UPSTREAM_RETRY_DELAYS_MS = [500, 1500, 3000, 6000, 10000];
-const MAX_CONCURRENT_UPSTREAM_REQUESTS = 2;
-const MAX_RETRY_AFTER_MS = 15_000;
+const UPSTREAM_RETRY_DELAYS_MS = [400, 1000, 2500, 5000];
+const MAX_RETRY_AFTER_MS = 10_000;
+const MAX_IMAGE_CACHE_ENTRIES = 600;
+const MAX_IMAGE_CACHE_BYTES = 32 * 1024 * 1024;
 
-interface CachedUpstreamResponse {
+interface UpstreamResponse {
   status: number;
   contentType: string;
   body: Buffer;
 }
 
-const badGatewayResponse: CachedUpstreamResponse = {
+const badGatewayResponse: UpstreamResponse = {
   status: 502,
   contentType: "text/plain; charset=utf-8",
   body: Buffer.from("Bad gateway"),
 };
 
-// Dev/preview only: successful upstream responses never change (the
-// dataset is finished and the API marks them immutable), so keep them
-// for the whole dev-server session — paginating back and forth, reloads
-// and avatar loads then stop hitting the rate limiter at all. Cold
-// bursts are smoothed by a small upstream concurrency cap plus a global
-// cooldown: one 429 pauses every new upstream request until the window
-// clears, instead of each request hammering the limiter on its own.
-const upstreamCache = new Map<string, CachedUpstreamResponse>();
-const inFlightRequests = new Map<string, Promise<CachedUpstreamResponse>>();
-
-let activeUpstreamRequests = 0;
-const upstreamSlotWaiters: Array<() => void> = [];
-let upstreamCooldownUntil = 0;
+// Dev/preview only. JSON is never cached: every list/detail call goes
+// upstream so pagination and search always see fresh data. Avatars are
+// immutable per character id, so successful images go into a bounded
+// in-memory LRU cache (600 entries / 32 MB, least-recently-used
+// evicted) — repeat visits, pagination back-and-forth and pages
+// re-opening already-seen characters stop hitting the API host. There
+// is deliberately no global concurrency queue or cooldown (those made
+// images wait ~10 s behind JSON pacing): requests run in parallel and
+// a 429 is absorbed by short per-request retries server-side instead
+// of being forwarded to the browser. Concurrent identical requests
+// still share one upstream fetch (single-flight).
+const inFlightRequests = new Map<string, Promise<UpstreamResponse>>();
+const imageCache = new Map<string, UpstreamResponse>();
+let cachedImageBytes = 0;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function acquireUpstreamSlot(): Promise<void> {
-  if (activeUpstreamRequests < MAX_CONCURRENT_UPSTREAM_REQUESTS) {
-    activeUpstreamRequests += 1;
+function isImageResponse(result: UpstreamResponse): boolean {
+  return result.status === 200 && result.contentType.startsWith("image/");
+}
+
+function getCachedImage(key: string): UpstreamResponse | undefined {
+  const cached = imageCache.get(key);
+  if (!cached) {
+    return undefined;
+  }
+  // Refresh recency so frequently used avatars survive eviction.
+  imageCache.delete(key);
+  imageCache.set(key, cached);
+  return cached;
+}
+
+function storeInImageCache(key: string, result: UpstreamResponse): void {
+  if (!isImageResponse(result) || result.body.length > MAX_IMAGE_CACHE_BYTES) {
     return;
   }
-  await new Promise<void>((resolve) => {
-    upstreamSlotWaiters.push(resolve);
-  });
-  // The slot was handed over by releaseUpstreamSlot, so the active
-  // count deliberately stays the same.
-}
-
-function releaseUpstreamSlot(): void {
-  const nextWaiter = upstreamSlotWaiters.shift();
-  if (nextWaiter) {
-    nextWaiter();
-  } else {
-    activeUpstreamRequests -= 1;
+  const existing = imageCache.get(key);
+  if (existing) {
+    cachedImageBytes -= existing.body.length;
+    imageCache.delete(key);
   }
-}
-
-async function waitForUpstreamCooldown(): Promise<void> {
-  const waitMs = upstreamCooldownUntil - Date.now();
-  if (waitMs > 0) {
-    await sleep(waitMs);
+  imageCache.set(key, result);
+  cachedImageBytes += result.body.length;
+  while (
+    imageCache.size > MAX_IMAGE_CACHE_ENTRIES ||
+    (cachedImageBytes > MAX_IMAGE_CACHE_BYTES && imageCache.size > 1)
+  ) {
+    const oldestKey = imageCache.keys().next().value as string;
+    const oldest = imageCache.get(oldestKey);
+    if (!oldest) {
+      break;
+    }
+    imageCache.delete(oldestKey);
+    cachedImageBytes -= oldest.body.length;
   }
-}
-
-function startUpstreamCooldown(delayMs: number): void {
-  upstreamCooldownUntil = Math.max(upstreamCooldownUntil, Date.now() + delayMs);
 }
 
 function parseRetryAfterMs(headerValue: string | null): number | undefined {
@@ -86,57 +96,71 @@ function parseRetryAfterMs(headerValue: string | null): number | undefined {
   return Math.min(Math.max(retryAtMs - Date.now(), 0), MAX_RETRY_AFTER_MS);
 }
 
-async function fetchUpstream(url: string, cacheKey: string): Promise<CachedUpstreamResponse> {
+/**
+ * CharacterImage retries failed loads with a `?retry=N` marker; strip
+ * it so retries share the single-flight slot and image-cache entry of
+ * the original avatar URL instead of multiplying cache entries.
+ */
+function normalizeProxyPath(url: string): string {
+  const queryIndex = url.indexOf("?");
+  if (queryIndex === -1) {
+    return url;
+  }
+  const path = url.slice(0, queryIndex);
+  const params = new URLSearchParams(url.slice(queryIndex + 1));
+  params.delete("retry");
+  const query = params.toString();
+  return query ? `${path}?${query}` : path;
+}
+
+async function fetchUpstream(url: string, cacheKey: string): Promise<UpstreamResponse> {
   for (let attempt = 0; attempt <= UPSTREAM_RETRY_DELAYS_MS.length; attempt++) {
     const backoffMs = UPSTREAM_RETRY_DELAYS_MS[attempt];
-    let delayMs = backoffMs;
-    await waitForUpstreamCooldown();
-    await acquireUpstreamSlot();
     try {
       const response = await fetch(url);
-      const result: CachedUpstreamResponse = {
+      const result: UpstreamResponse = {
         status: response.status,
         contentType: response.headers.get("content-type") ?? "application/octet-stream",
         body: Buffer.from(await response.arrayBuffer()),
       };
-      if (response.ok) {
-        upstreamCache.set(cacheKey, result);
+      if (response.ok || response.status !== 429) {
+        storeInImageCache(cacheKey, result);
         return result;
       }
-      if (response.status !== 429 || attempt === UPSTREAM_RETRY_DELAYS_MS.length) {
+      if (attempt === UPSTREAM_RETRY_DELAYS_MS.length) {
         return result;
       }
-      delayMs = parseRetryAfterMs(response.headers.get("retry-after")) ?? backoffMs;
-      startUpstreamCooldown(delayMs);
+      // A tiny Retry-After must not short-circuit the backoff: the
+      // limiter window routinely outlasts what the header advertises.
+      const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after")) ?? 0;
+      await sleep(Math.max(backoffMs, retryAfterMs));
     } catch {
       if (attempt === UPSTREAM_RETRY_DELAYS_MS.length) {
         return badGatewayResponse;
       }
-      startUpstreamCooldown(delayMs);
-    } finally {
-      releaseUpstreamSlot();
+      await sleep(backoffMs);
     }
-    await sleep(delayMs);
   }
   throw new Error("Unreachable upstream fetch state");
 }
 
-function sendResponse(response: ServerResponse, result: CachedUpstreamResponse) {
+function sendResponse(response: ServerResponse, result: UpstreamResponse) {
   response.statusCode = result.status;
   response.setHeader("Content-Type", result.contentType);
-  if (result.status >= 200 && result.status < 300) {
-    response.setHeader("Cache-Control", "public, max-age=7776000, immutable");
-  }
+  // Cached avatars are immutable per id; JSON must always be fresh.
+  response.setHeader(
+    "Cache-Control",
+    isImageResponse(result) ? "public, max-age=7776000, immutable" : "no-store",
+  );
   response.end(result.body);
 }
 
 // Local replacement for Netlify's /api proxy: same-origin from the
-// browser (no CORS-blocked 429s in the console), server-side retries on
-// 429 (Retry-After-aware, behind a global cooldown and a concurrency
-// cap so cold bursts cannot trip the limiter), one shared upstream
-// request per URL while others wait, and the cache above. Production
-// builds never run these hooks — Netlify keeps its edge proxy and
-// GitHub Pages keeps calling the API directly.
+// browser (no CORS-blocked 429s in the console), parallel in the
+// normal case, and 429s are ridden out server-side instead of
+// surfacing in the browser. Production builds never run these hooks —
+// Netlify keeps its edge proxy and GitHub Pages keeps calling the
+// API directly.
 function handleApiRequest(request: IncomingMessage, response: ServerResponse, next: () => void) {
   const url = request.url ?? "";
   if (!url.startsWith(API_PREFIX) || (request.method !== "GET" && request.method !== "HEAD")) {
@@ -144,20 +168,22 @@ function handleApiRequest(request: IncomingMessage, response: ServerResponse, ne
     return;
   }
 
-  const cached = upstreamCache.get(url);
+  const proxyPath = normalizeProxyPath(url);
+  const cached = getCachedImage(proxyPath);
   if (cached) {
     sendResponse(response, cached);
     return;
   }
 
-  let pending = inFlightRequests.get(url);
+  let pending = inFlightRequests.get(proxyPath);
   if (!pending) {
-    pending = fetchUpstream(`${UPSTREAM_API_BASE_URL}${url.slice("/api".length)}`, url).finally(
-      () => {
-        inFlightRequests.delete(url);
-      },
-    );
-    inFlightRequests.set(url, pending);
+    pending = fetchUpstream(
+      `${UPSTREAM_API_BASE_URL}${proxyPath.slice("/api".length)}`,
+      proxyPath,
+    ).finally(() => {
+      inFlightRequests.delete(proxyPath);
+    });
+    inFlightRequests.set(proxyPath, pending);
   }
   void pending.then(
     (result) => sendResponse(response, result),
@@ -165,9 +191,9 @@ function handleApiRequest(request: IncomingMessage, response: ServerResponse, ne
   );
 }
 
-function apiCacheProxyPlugin(): Plugin {
+function apiProxyPlugin(): Plugin {
   return {
-    name: "api-cache-proxy",
+    name: "api-proxy",
     configureServer(server) {
       server.middlewares.use(handleApiRequest);
     },
@@ -178,7 +204,7 @@ function apiCacheProxyPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), apiCacheProxyPlugin()],
+  plugins: [react(), apiProxyPlugin()],
   // GitHub Pages serves the project under /<repo>/; local dev and the
   // production preview default to the root.
   base: process.env.VITE_BASE_PATH ?? "/",
