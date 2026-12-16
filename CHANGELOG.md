@@ -92,3 +92,22 @@ Open TODOs:
 
 - Enable GitHub Pages on the `gh-pages` branch, verify the live link, and
   open the PR from `routing_VnukDima` into `routing` with the link included.
+
+## 2026-12-16 — Session 1 (finished): deploy verified, PR opened
+
+Steps done:
+
+- Ran the full verification locally: `pnpm build`, `pnpm test:coverage`
+  (35 tests, 99.77% statements / 98.93% branches / 100% functions / 99.77%
+  lines), `pnpm e2e` (8 Playwright tests against the production build),
+  `pnpm lint` and `pnpm format:check` — all green. The Husky pre-commit and
+  pre-push hooks passed on the real commit/push.
+- Enabled GitHub Pages (source: `gh-pages` branch produced by the deploy
+  workflow) and verified the live site: the root URL answers 200 and a
+  nested URL (`/characters/2?page=1`) is served the app shell through the
+  SPA fallback with the correct `/react-routing/` asset base.
+- Opened the pull request from `routing-VnukDima` into `routing`:
+  https://github.com/VnuckDima/react-routing/pull/1 (the working branch is
+  named with a hyphen in this repo; the PR target is `routing`, never `main`).
+
+Live deploy: https://vnuckdima.github.io/react-routing/
