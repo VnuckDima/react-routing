@@ -134,3 +134,18 @@ instead of a generic failure. Verified locally: 36 unit tests and 8
 Playwright E2E tests pass. Decided: debounce at the URL-hook level rather
 than inside the search input, so the input stays a plain controlled
 component and the URL remains the single source of truth.
+
+## 2026-12-16 — Netlify API proxy against per-IP rate limiting (local, not pushed)
+
+Even a single detail request on the deployed build answered 429: the public
+API rate-limits per client IP (from other networks the same endpoints answer
+200 through Cloudflare's cache), and the 429 body carries no CORS headers, so
+the browser reports it as a CORS block. Fix prepared locally: the API base
+URL becomes env-driven (`VITE_API_URL`, default the direct API for local dev
+and GitHub Pages), Netlify builds set it to `/api`, and `netlify.toml`
+proxies `/api/*` to `https://rickandmortyapi.com/api/:splat` before the SPA
+fallback. Requests then leave from Netlify's egress IPs and are same-origin,
+so neither the visitor's rate limit nor CORS apply. Verified: a
+`VITE_API_URL=/api` build inlines `/api` into the bundle; 36 unit tests and
+8 Playwright E2E tests pass (the E2E stub pattern now matches
+`**/api/character/**`, covering both direct and proxied URLs).

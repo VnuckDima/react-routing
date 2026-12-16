@@ -1,6 +1,10 @@
 import type { Character, CharactersResponse } from "../model/types";
 
-const API_BASE_URL = "https://rickandmortyapi.com/api";
+// Direct API by default. On Netlify VITE_API_URL=/api and netlify.toml
+// proxies /api/* to the real API, so requests leave from Netlify's
+// egress IPs (same-origin: no CORS, and the visitor's own IP rate
+// limit on the public API no longer applies).
+const API_BASE_URL = import.meta.env.VITE_API_URL ?? "https://rickandmortyapi.com/api";
 
 interface FetchCharactersParams {
   page: number;

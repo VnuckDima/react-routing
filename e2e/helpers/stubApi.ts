@@ -41,7 +41,7 @@ interface StubOptions {
  * 9 characters, 3 per page, filtered by the `name` query param the app sends.
  */
 export async function stubCharactersApi(page: Page, options: StubOptions = {}): Promise<void> {
-  await page.route("https://rickandmortyapi.com/api/character/**", async (route) => {
+  await page.route("**/api/character/**", async (route) => {
     const url = new URL(route.request().url());
     const detailId = url.pathname.match(/\/character\/([^/]+)\/?$/)?.[1];
 

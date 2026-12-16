@@ -5,6 +5,15 @@ publish = "dist"
 [build.environment]
 NODE_VERSION = "22"
 VITE_BASE_PATH = "/"
+VITE_API_URL = "/api"
+
+# API proxy first: same-origin /api/* is forwarded to the Rick & Morty API,
+# so the browser never hits the public API (and its per-IP 429 limit) directly.
+[[redirects]]
+from = "/api/*"
+to = "https://rickandmortyapi.com/api/:splat"
+status = 200
+force = true
 
 [[redirects]]
 from = "/*"
