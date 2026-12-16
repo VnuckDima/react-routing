@@ -32,21 +32,28 @@ export function CatalogPage() {
   const hasError = !isLoading && state.hasError;
 
   useEffect(() => {
-    const controller = new AbortController();
+    // No AbortController here on purpose: aborting the in-flight fetch
+    // on cleanup only surfaced AbortError noise in the console (worst on
+    // Fast Refresh remounts). Late responses are ignored instead, and
+    // the API layer stays AbortSignal-aware for direct callers.
+    let cancelled = false;
 
-    fetchCharacters({ page, search }, controller.signal)
+    fetchCharacters({ page, search })
       .then((data) => {
-        if (!controller.signal.aborted) {
+        if (!cancelled) {
           setState({ requestKey, data, hasError: false });
         }
       })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setState((previous) => ({ ...previous, requestKey, hasError: true }));
+      .catch((error: unknown) => {
+        if (cancelled || (error instanceof DOMException && error.name === "AbortError")) {
+          return;
         }
+        setState((previous) => ({ ...previous, requestKey, hasError: true }));
       });
 
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+    };
   }, [page, search, requestKey]);
 
   // /characters/:characterId — the id of the character open in the Outlet.

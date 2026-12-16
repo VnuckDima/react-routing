@@ -12,6 +12,11 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    // Pin the production default: vitest runs with DEV=true, which
+    // would otherwise switch the API base to the dev-only /api proxy.
+    env: {
+      VITE_API_URL: "https://rickandmortyapi.com/api",
+    },
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
     css: true,

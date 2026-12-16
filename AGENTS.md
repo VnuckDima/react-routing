@@ -74,8 +74,11 @@ src/
   (no `window.location`, no `document.querySelector` in app code).
 - Navigation is done with `<Link>`/`<NavLink>` or `useNavigate` /
   `setSearchParams` — the URL always reflects what is on screen.
-- Data fetching lives in the entity API layer and is called from effects with
-  an `AbortController`; stale responses must not overwrite newer ones.
+- Data fetching lives in the entity API layer (AbortSignal-aware) and is
+  called from effects that ignore late responses via a cancellation flag —
+  no `AbortController.abort()` in components, it only surfaced `AbortError`
+  noise in the console. Stale responses must not overwrite newer ones, and
+  an `AbortError` reaching a catch handler is swallowed, never shown.
   The API's 404 for a search with no matches is an empty list, not an error.
 - Styles are plain CSS files next to their component (`ComponentName.css`),
   class names are BEM-ish (`character-card__name`, `is-selected`).

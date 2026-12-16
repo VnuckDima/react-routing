@@ -63,6 +63,54 @@ describe("fetchCharacters", () => {
 
     await expect(fetchCharacters({ page: 1, search: "" })).rejects.toThrow("rate-limiting");
     await expect(fetchCharacterById("1")).rejects.toThrow("rate-limiting");
+  }, 10000);
+
+  it("retries a 429 response and succeeds when the limit clears", async () => {
+    const body = {
+      info: { count: 1, pages: 1, next: null, prev: null },
+      results: [makeCharacter(1, "Rick Sanchez")],
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("slow down", { status: 429 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(body), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchCharacters({ page: 1, search: "" })).resolves.toEqual(body);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a rejected fetch and succeeds when the network error clears", async () => {
+    const body = {
+      info: { count: 1, pages: 1, next: null, prev: null },
+      results: [makeCharacter(1, "Rick Sanchez")],
+    };
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(new Response(JSON.stringify(body), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchCharacters({ page: 1, search: "" })).resolves.toEqual(body);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up after the retries when fetch keeps rejecting", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchCharacters({ page: 1, search: "" })).rejects.toThrow("Failed to fetch");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not retry an aborted request", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new DOMException("Aborted", "AbortError"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchCharacters({ page: 1, search: "" })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

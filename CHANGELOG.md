@@ -164,3 +164,111 @@ callbacks (`useCallback` for the catalog setters and `getDetailPath`), so
 opening a detail or changing only the page no longer re-renders the whole
 list. Verified locally: 37 unit tests (coverage 99.39/98.05/100/99.39),
 8 Playwright E2E tests, lint/format/build clean.
+
+## 2026-12-16 — Bounded 429 retries for API calls and avatars (local, not pushed)
+
+Proxied requests still intermittently answered 429: the limiter sits in
+front of the public API per egress/population burst and clears within
+seconds, while successful proxied responses are then cached immutable at
+Netlify's edge. Both fetch functions now retry 429s twice with abort-aware
+backoff (400/900 ms) before surfacing the rate-limit error, and avatars go
+through a new `CharacterImage` entity component that retries a failed load
+twice with growing delays and a `?retry=` marker (fresh request instead of
+a cached failure), resetting when the src changes. Verified locally:
+41 unit tests (coverage 98.93/96.92/96.87/98.93), 8 Playwright E2E tests,
+lint/format/build clean.
+
+## 2026-12-16 — Retry network-level fetch rejections, not only 429 responses (local, not pushed)
+
+On localhost a direct (unproxied) request still failed hard in the console:
+`GET …/api/character/?page=10` answered 429 without CORS headers, so the
+browser blocked the response and `fetch()` rejected with
+`TypeError: Failed to fetch` instead of resolving with a 429 Response.
+The retry loop only inspected resolved Responses, so those failures were
+never retried — the stack pointed straight at the first `fetch()` call.
+`fetchWithRetry` now treats a `TypeError` rejection (network/CORS-level
+failure) the same as a 429: same two retries with the 400/900 ms
+abort-aware backoff, rethrowing the last error when attempts run out.
+Aborts (`AbortError` / aborted signal) and non-`TypeError` failures are
+not retried. Decision: fix the retry loop rather than add a Vite dev
+proxy — the proxy would still egress from the same rate-limited IP, and
+changing the default base URL would put the GitHub Pages deploy at risk.
+Verified locally: 44 unit tests (coverage 98.59/95.74/96.87/98.59,
+including retry-then-success, exhausted retries at 3 attempts, and
+no-retry-on-abort cases), 8 Playwright E2E tests, lint/format/build clean.
+
+## 2026-12-16 — Caching /api proxy for local dev and preview (local, not pushed)
+
+Pagination on localhost still failed in practice: all three client
+retries landed inside the same 429 window (the limiter outlasts the
+400/900 ms backoff), avatars loaded straight from the API host and came
+back broken, and every CORS-blocked 429 printed console errors — also
+sometimes on the very first load. Fix, dev/preview only: an
+`apiCacheProxyPlugin` in `vite.config.ts` serves `/api/` from the Vite
+server itself. It proxies to the real API server-side (same-origin for
+the browser, so no CORS failures in the console), retries upstream 429s
+with 500/1500/3000 ms backoff before answering, shares one in-flight
+upstream request between concurrent identical calls, and caches every
+successful response (JSON and avatars) in memory for the server session,
+additionally served with `Cache-Control: public, max-age=7776000,
+immutable` so the browser HTTP cache keeps them too. The DEV default
+API base is now `/api` when `VITE_API_URL` is unset; production builds
+are unchanged (GitHub Pages still calls the API directly — `DEV` is
+false there — and Netlify keeps its edge proxy/cache), and the vitest
+config pins `VITE_API_URL` to the direct API so tests keep asserting
+the production default. Decision: a custom plugin instead of Vite's
+built-in `server.proxy`, because the plain proxy has no cache, no
+single-flight and no server-side retry — the three things that absorb
+the bursts. Verified locally: 44 unit tests (coverage
+98.59/95.03/96.87/98.59), 8 Playwright E2E tests, lint/format/build
+clean; live dev-server check — first `GET /api/character/?page=3` 200 in
+~265 ms, repeat served from the server cache in ~5 ms, detail and
+search endpoints 200, avatars proxied as `image/jpeg` with the immutable
+cache header.
+
+## 2026-12-16 — No AbortError noise from effect cleanups (local, not pushed)
+
+The console showed `Uncaught (in promise) AbortError: signal is aborted
+without reason` from `CatalogPage` whenever an in-flight fetch was
+aborted on unmount/remount (pagination, navigation, Fast Refresh) —
+even though the catch handlers already ignored aborted results for
+state purposes, the browser still reported the aborted fetch.
+Decision: components no longer abort requests at all. Both effects
+(`CatalogPage` list, `CharacterDetail`) now guard stale responses with
+a plain `cancelled` flag flipped in cleanup, and any `AbortError` that
+still reaches a catch handler (e.g. from a direct API caller) is
+swallowed by name instead of becoming an error state. In-flight
+requests simply finish in the background — through the dev proxy they
+even warm the cache. The entity API layer stays AbortSignal-aware
+(retries still honour aborts and its tests still cover that); only the
+component-side `AbortController.abort()` is gone, and `AGENTS.md` was
+updated to say so. Verified locally: 45 unit tests (coverage
+98.26/93.87/96.87/98.26, including a new CharacterDetail case asserting
+an `AbortError` rejection stays quiet), 8 Playwright E2E tests,
+lint/format/build clean, and a headless-Chromium run against the dev
+server (abort during fetch, abort during retry backoff, and an HMR
+remount mid-fetch) producing zero page errors and zero console errors.
+
+## 2026-12-16 — Dev proxy rides out longer 429 windows (local, not pushed)
+
+An avatar request through the dev proxy still reached the browser as a
+429 (`GET /api/character/avatar/129.jpeg`): the limiter's window
+outlasted the proxy's previous 500/1500/3000 ms retries, so the proxy
+gave up and forwarded the 429, which the browser logs for every failed
+`<img>` load. Direct checks at the time showed the same avatar
+answering 200 from Cloudflare's cache (`cf-cache-status: HIT`) and 20
+parallel upstream image requests all succeeding — the failures are
+intermittent cold-burst windows, not a dead endpoint. Strengthened the
+proxy in `vite.config.ts`: retries now run 500/1500/3000/6000/10000 ms
+and honour the upstream `Retry-After` header (capped at 15 s); any 429
+(or network error) starts a global cooldown that pauses all new
+upstream requests until it expires, so requests stop stampeding the
+limiter during a window; and at most 2 upstream requests run at once,
+the rest queue. The browser therefore waits (spinner/placeholder)
+instead of receiving a 429, and successes land in the session cache as
+before. Verified locally: 45 unit tests (coverage
+98.26/93.87/96.87/98.26), 8 Playwright E2E tests, lint/format/build
+clean; live through a fresh dev server — 20 parallel avatar requests
+all 200 in ~700 ms, the 129 avatar then served from the server cache in
+~1 ms, and a genuine upstream 404 (page 44) still passed through
+immediately without retries.

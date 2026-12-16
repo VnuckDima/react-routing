@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { Link } from "react-router-dom";
 import type { Character } from "../model/types";
+import { CharacterImage } from "./CharacterImage";
 import "./CharacterCard.css";
 
 interface CharacterCardProps {
@@ -21,14 +22,12 @@ export const CharacterCard = memo(function CharacterCard({
         to={detailPath}
         aria-current={isSelected ? "true" : undefined}
       >
-        <img
+        <CharacterImage
           className="character-card__image"
           src={character.image}
           alt=""
           width={72}
           height={72}
-          loading="lazy"
-          decoding="async"
         />
         <span className="character-card__body">
           <span className="character-card__name">{character.name}</span>

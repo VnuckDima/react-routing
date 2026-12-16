@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchCharacterById, type Character } from "@/entities/character";
+import { CharacterImage, fetchCharacterById, type Character } from "@/entities/character";
 import { Spinner } from "@/shared/ui";
 import "./CharacterDetail.css";
 
@@ -27,21 +27,26 @@ export function CharacterDetail({ characterId, onClose }: CharacterDetailProps) 
   const hasError = !isLoading && state.hasError;
 
   useEffect(() => {
-    const controller = new AbortController();
+    // Same cancellation approach as the catalog list: ignore late
+    // responses via the flag instead of aborting (no AbortError noise).
+    let cancelled = false;
 
-    fetchCharacterById(characterId, controller.signal)
+    fetchCharacterById(characterId)
       .then((fetchedCharacter) => {
-        if (!controller.signal.aborted) {
+        if (!cancelled) {
           setState({ characterId, character: fetchedCharacter, hasError: false });
         }
       })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setState({ characterId, character: null, hasError: true });
+      .catch((error: unknown) => {
+        if (cancelled || (error instanceof DOMException && error.name === "AbortError")) {
+          return;
         }
+        setState({ characterId, character: null, hasError: true });
       });
 
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+    };
   }, [characterId]);
 
   return (
@@ -63,13 +68,13 @@ export function CharacterDetail({ characterId, onClose }: CharacterDetailProps) 
 
       {character && (
         <>
-          <img
+          <CharacterImage
             className="character-detail__image"
             src={character.image}
             alt={character.name}
             width={320}
             height={320}
-            decoding="async"
+            eager
           />
           <dl className="character-detail__facts">
             <div>
