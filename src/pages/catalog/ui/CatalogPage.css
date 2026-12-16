@@ -1,0 +1,45 @@
+.catalog-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+@media (min-width: 900px) {
+  .catalog-layout {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+
+  .catalog-detail-pane {
+    position: sticky;
+    top: 20px;
+  }
+}
+
+.catalog-detail-pane {
+  padding: 20px;
+  border: 1px solid #ddd9cc;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.catalog-detail-hint {
+  margin: 0;
+  color: #6b7280;
+}
+
+.catalog-status {
+  padding: 20px 0;
+  color: #4b5563;
+}
+
+.catalog-status button {
+  margin-top: 8px;
+  padding: 8px 16px;
+  border: 1px solid #c9c4b2;
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

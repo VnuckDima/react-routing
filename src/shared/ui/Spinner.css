@@ -1,0 +1,23 @@
+.spinner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 0;
+  color: #4b5563;
+}
+
+.spinner__circle {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid #d6d2c4;
+  border-top-color: #5b8c3e;
+  border-radius: 50%;
+  animation: spinner-rotate 0.7s linear infinite;
+}
+
+@keyframes spinner-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
