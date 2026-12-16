@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRetryingImageSrc } from "../model/useRetryingImageSrc";
 
 interface CharacterImageProps {
   src: string;
@@ -9,19 +9,10 @@ interface CharacterImageProps {
   eager?: boolean;
 }
 
-const MAX_RETRIES = 2;
-const RETRY_BASE_DELAY_MS = 600;
-
-interface RetryState {
-  forSrc: string;
-  retry: number;
-}
-
 /**
- * Avatar with a couple of delayed retries: the public API rate-limits
- * bursts of image requests with 429s that clear within seconds, and a
- * straight <img> has no way to recover from one. The retry marker goes
- * into the URL so the retry is a fresh request, not a cached failure.
+ * Avatar with a couple of delayed retries (via `useRetryingImageSrc`):
+ * the public API rate-limits bursts of image requests with 429s that
+ * clear within seconds, and a straight <img> has no way to recover.
  */
 export function CharacterImage({
   src,
@@ -31,33 +22,7 @@ export function CharacterImage({
   className,
   eager = false,
 }: CharacterImageProps) {
-  const [state, setState] = useState<RetryState>({ forSrc: src, retry: 0 });
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-      }
-    },
-    [],
-  );
-
-  const retry = state.forSrc === src ? state.retry : 0;
-  const imageSrc = retry === 0 ? src : `${src}${src.includes("?") ? "&" : "?"}retry=${retry}`;
-
-  const handleError = () => {
-    if (retry >= MAX_RETRIES) {
-      return;
-    }
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-    }
-    timerRef.current = setTimeout(
-      () => setState({ forSrc: src, retry: retry + 1 }),
-      RETRY_BASE_DELAY_MS * (retry + 1),
-    );
-  };
+  const { imageSrc, handleError } = useRetryingImageSrc(src);
 
   return (
     <img

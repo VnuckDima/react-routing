@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { PaginationButton } from "./PaginationButton";
 import "./Pagination.css";
 
 interface PaginationProps {
@@ -14,25 +15,21 @@ export const Pagination = memo(function Pagination({
 }: PaginationProps) {
   return (
     <nav className="pagination" aria-label="Catalog pages">
-      <button
-        type="button"
-        aria-label="Previous page"
+      <PaginationButton
+        label="Previous"
+        ariaLabel="Previous page"
         disabled={page <= 1}
         onClick={() => onPageChange(page - 1)}
-      >
-        Previous
-      </button>
+      />
       <span className="pagination__status">
         Page {page} of {totalPages}
       </span>
-      <button
-        type="button"
-        aria-label="Next page"
+      <PaginationButton
+        label="Next"
+        ariaLabel="Next page"
         disabled={page >= totalPages}
         onClick={() => onPageChange(page + 1)}
-      >
-        Next
-      </button>
+      />
     </nav>
   );
 });

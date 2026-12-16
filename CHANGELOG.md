@@ -462,3 +462,27 @@ Verified locally: handler stub test (search-miss 404 → 200 empty in
 one upstream call, detail 404 unchanged), live dev-proxy curls
 (search-miss 200 with the empty-list body, detail-miss 404, normal
 list 200); 8 Playwright E2E tests, lint/format/build clean.
+
+## 2026-12-16 — Components split into smaller pieces (local, not pushed)
+
+Behaviour-preserving decomposition of the largest components/hooks;
+no CSS file was touched, class names and DOM order are unchanged,
+and every public export (barrels, component props, hook names/signatures)
+stays in place. Data/effect logic moved into FSD `model/` hooks:
+`useCharactersList` (catalog fetch formerly in `CatalogPage`),
+`useCharacterDetail` (detail fetch formerly in `CharacterDetail`),
+`useProgressiveReveal` (idle-chunk reveal formerly in
+`CharacterList`), `catalogParams` pure helpers (`parsePage`,
+`withPageParam`, `withSearchParam`) behind `useCatalogParams`, and
+`useRetryingImageSrc` (retry state formerly in `CharacterImage`).
+View pieces became their own components in the same `ui/` folders:
+`CatalogStatus` + `CatalogDetailPane`, `CharacterDetailToolbar` +
+`CharacterDetailContent` + `CharacterFacts`, `CharacterCardBody`,
+and `PaginationButton`; CSS stays imported by the original parent
+components, so styles load exactly as before. The entity API layer
+split likewise: `fetchWithRetry` (+ its `sleep`) and `readJson` are
+now their own modules under `entities/character/api`, with
+`charactersApi` keeping the base URL, image-URL rewriting and the
+two `fetchX` entry points. Verified locally: 47 unit tests
+(coverage 97.95/93.71/97.87/97.95), 8 Playwright E2E tests,
+lint/format/build clean; largest remaining source file is 73 lines.

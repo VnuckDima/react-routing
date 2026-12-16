@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { Link } from "react-router-dom";
 import type { Character } from "../model/types";
+import { CharacterCardBody } from "./CharacterCardBody";
 import { CharacterImage } from "./CharacterImage";
 import "./CharacterCard.css";
 
@@ -29,12 +30,7 @@ export const CharacterCard = memo(function CharacterCard({
           width={72}
           height={72}
         />
-        <span className="character-card__body">
-          <span className="character-card__name">{character.name}</span>
-          <span className="character-card__meta">
-            {character.species} · {character.status}
-          </span>
-        </span>
+        <CharacterCardBody character={character} />
       </Link>
     </li>
   );
