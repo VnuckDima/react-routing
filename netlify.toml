@@ -1,0 +1,24 @@
+[build]
+command = "pnpm build"
+publish = "dist"
+
+[build.environment]
+NODE_VERSION = "22"
+VITE_BASE_PATH = "/"
+VITE_API_URL = "/api"
+
+# API proxy first: same-origin /api/* is rewritten to the api Netlify
+# Function (netlify/functions/api.mjs), which forwards to the Rick &
+# Morty API with server-side 429 retries and single-flight — a plain
+# redirect proxy forwarded upstream 429s straight to the browser on
+# every cold burst.
+[[redirects]]
+from = "/api/*"
+to = "/.netlify/functions/api/:splat"
+status = 200
+force = true
+
+[[redirects]]
+from = "/*"
+to = "/index.html"
+status = 200
